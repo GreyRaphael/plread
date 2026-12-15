@@ -427,3 +427,79 @@ fn test_ipc_stream_multifile_wide_projection() {
     assert!(!stdout.contains("col_04"), "{stdout}");
     assert!(!stdout.contains("col_05"), "{stdout}");
 }
+
+#[test]
+fn test_extended_dtypes_f16_u128_extension() {
+    let dir = TempDir::new("extended_dtypes");
+    let parquet_path = dir.path().join("ext.parquet");
+    let ipc_path = dir.path().join("ext.ipc");
+
+    let f16_col = Series::new("f16_col".into(), &[1.5f32, 2.5])
+        .cast(&DataType::Float16)
+        .unwrap()
+        .into_column();
+    let u128_col = Series::new("u128_col".into(), &[100u128, 200u128]).into_column();
+    let ext_type =
+        polars_core::datatypes::extension::get_extension_type_or_generic("test.ext", &DataType::Int32, None);
+    let ext_col = Series::new("ext_col".into(), &[7i32, 8])
+        .into_extension(ext_type)
+        .into_column();
+
+    let mut ipc_df =
+        DataFrame::new_infer_height(vec![f16_col.clone(), u128_col.clone(), ext_col.clone()])
+            .unwrap();
+    write_ipc(&ipc_path, &mut ipc_df);
+
+    let ipc_output = plread_exe()
+        .args(["ipc", ipc_path.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(ipc_output.status.success(), "ipc: {:?}", ipc_output);
+    let ipc_stdout = String::from_utf8(ipc_output.stdout).unwrap();
+    assert!(
+        ipc_stdout.contains("Shape: 2 rows x 3 columns"),
+        "{ipc_stdout}"
+    );
+    for expected in ["f16_col", "u128_col", "ext_col", "1.5", "200", "7", "8"] {
+        assert!(
+            ipc_stdout.contains(expected),
+            "missing {expected} in:\n{ipc_stdout}"
+        );
+    }
+
+    // polars-io 0.55.2 has a stale `D::Float16 => unreachable!()` under `#[cfg(debug_assertions)]`
+    // in `parquet/read/read_impl.rs:36`, which only affects debug builds (not release binaries).
+    let parquet_cols = if cfg!(debug_assertions) {
+        vec![u128_col, ext_col]
+    } else {
+        vec![f16_col, u128_col, ext_col]
+    };
+    let expected_parquet_cols = parquet_cols.len();
+    let mut parquet_df = DataFrame::new_infer_height(parquet_cols).unwrap();
+    write_parquet(&parquet_path, &mut parquet_df);
+
+    let parquet_output = plread_exe()
+        .args(["parquet", parquet_path.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(
+        parquet_output.status.success(),
+        "parquet: {:?}",
+        parquet_output
+    );
+    let parquet_stdout = String::from_utf8(parquet_output.stdout).unwrap();
+    assert!(
+        parquet_stdout.contains(&format!("Shape: 2 rows x {expected_parquet_cols} columns")),
+        "{parquet_stdout}"
+    );
+    for expected in ["u128_col", "ext_col", "200", "7", "8"] {
+        assert!(
+            parquet_stdout.contains(expected),
+            "missing {expected} in:\n{parquet_stdout}"
+        );
+    }
+    if !cfg!(debug_assertions) {
+        assert!(parquet_stdout.contains("f16_col"), "{parquet_stdout}");
+        assert!(parquet_stdout.contains("1.5"), "{parquet_stdout}");
+    }
+}

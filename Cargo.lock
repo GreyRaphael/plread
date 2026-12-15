@@ -923,6 +923,7 @@ dependencies = [
  "chrono",
  "either",
  "fast-float2",
+ "half",
  "hashbrown 0.17.2",
  "itoa",
  "num-traits",

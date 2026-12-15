@@ -3,21 +3,12 @@ mod display;
 mod reader;
 
 use clap::Parser;
-use cli::{Cli, Format};
+use cli::Cli;
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let cli = Cli::parse();
-
-    let max_rows = match &cli.command {
-        Format::Ipc(args) | Format::IpcStream(args) | Format::Parquet(args) => args.max_rows,
-    };
-    let (term_width, max_cols) = display::init_display(max_rows);
-
-    let df = match &cli.command {
-        Format::Ipc(args) => reader::read_ipc(&args.pattern)?,
-        Format::IpcStream(args) => reader::read_ipc_stream(&args.pattern)?,
-        Format::Parquet(args) => reader::read_parquet(&args.pattern)?,
-    };
+    let (term_width, max_cols) = display::init_display(cli.max_rows);
+    let df = reader::read(&cli.command)?;
 
     if df.height() == 0 {
         println!("Warning: DataFrame is empty (0 rows)");

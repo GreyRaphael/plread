@@ -6,46 +6,63 @@ use polars_core::functions::concat_df_diagonal;
 use polars_core::prelude::*;
 use polars_io::prelude::*;
 
-/// Expand a file path or glob pattern into matching regular file paths.
-fn expand_glob(pattern: &str) -> PolarsResult<Vec<PathBuf>> {
-    let direct = Path::new(pattern);
-    if direct.is_file() {
-        return Ok(vec![direct.to_path_buf()]);
-    }
+use crate::cli::Format;
 
-    let entries = glob::glob(pattern)
-        .map_err(|e| PolarsError::ComputeError(format!("Invalid glob '{}': {}", pattern, e).into()))?;
-
+/// Expand file paths or glob patterns into matching regular file paths.
+fn expand_globs(patterns: &[String]) -> PolarsResult<Vec<PathBuf>> {
     let mut paths = Vec::new();
-    for entry in entries {
-        let path = entry.map_err(|e| {
-            PolarsError::ComputeError(format!("Glob error for '{}': {}", pattern, e).into())
+
+    for pattern in patterns {
+        let direct = Path::new(pattern);
+        if direct.is_file() {
+            paths.push(direct.to_path_buf());
+            continue;
+        }
+
+        let entries = glob::glob(pattern).map_err(|e| {
+            PolarsError::ComputeError(format!("Invalid glob '{}': {}", pattern, e).into())
         })?;
-        if path.is_file() {
-            paths.push(path);
+
+        let mut matched = false;
+        for entry in entries {
+            let path = entry.map_err(|e| {
+                PolarsError::ComputeError(format!("Glob error for '{}': {}", pattern, e).into())
+            })?;
+            if path.is_file() {
+                paths.push(path);
+                matched = true;
+            }
+        }
+
+        if !matched {
+            return Err(PolarsError::ComputeError(
+                format!("No files matched: {}", pattern).into(),
+            ));
         }
     }
 
-    if paths.is_empty() {
-        return Err(PolarsError::ComputeError(
-            format!("No files matched: {}", pattern).into(),
-        ));
-    }
     Ok(paths)
 }
 
-fn read_with(
-    pattern: &str,
-    mut read_one: impl FnMut(File) -> PolarsResult<DataFrame>,
-) -> PolarsResult<DataFrame> {
-    let paths = expand_glob(pattern)?;
+/// Read Arrow IPC, IPC Stream, or Parquet files according to `format`.
+pub fn read(format: &Format) -> PolarsResult<DataFrame> {
+    let patterns = match format {
+        Format::Ipc(args) | Format::IpcStream(args) | Format::Parquet(args) => &args.patterns,
+    };
+
+    let paths = expand_globs(patterns)?;
     let mut dfs = Vec::with_capacity(paths.len());
 
     for path in paths {
         let file = File::open(&path).map_err(|e| {
             PolarsError::ComputeError(format!("Cannot open '{}': {}", path.display(), e).into())
         })?;
-        dfs.push(read_one(file)?);
+        let df = match format {
+            Format::Ipc(_) => IpcReader::new(file).finish()?,
+            Format::IpcStream(_) => IpcStreamReader::new(BufReader::new(file)).finish()?,
+            Format::Parquet(_) => ParquetReader::new(file).finish()?,
+        };
+        dfs.push(df);
     }
 
     if dfs.len() == 1 {
@@ -53,19 +70,4 @@ fn read_with(
     }
 
     concat_df_diagonal(&dfs)
-}
-
-/// Read Arrow IPC files matching `pattern`.
-pub fn read_ipc(pattern: &str) -> PolarsResult<DataFrame> {
-    read_with(pattern, |file| IpcReader::new(file).finish())
-}
-
-/// Read Arrow IPC Stream files matching `pattern`.
-pub fn read_ipc_stream(pattern: &str) -> PolarsResult<DataFrame> {
-    read_with(pattern, |file| IpcStreamReader::new(BufReader::new(file)).finish())
-}
-
-/// Read Parquet files matching `pattern`.
-pub fn read_parquet(pattern: &str) -> PolarsResult<DataFrame> {
-    read_with(pattern, |file| ParquetReader::new(file).finish())
 }

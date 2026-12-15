@@ -5,7 +5,7 @@ edition = "2024"
 description = "CLI tool to preview Arrow IPC, IPC Stream, and Parquet files"
 
 [dependencies]
-polars-core = { version = "0.53", default-features = false, features = [
+polars-core = { version = "0.55", default-features = false, features = [
     "fmt_no_tty",
     "diagonal_concat",
     "dtype-date",
@@ -21,7 +21,7 @@ polars-core = { version = "0.53", default-features = false, features = [
     "dtype-decimal",
     "dtype-array",
 ] }
-polars-io = { version = "0.53", default-features = false, features = [
+polars-io = { version = "0.55", default-features = false, features = [
     "ipc",
     "ipc_streaming",
     "parquet",

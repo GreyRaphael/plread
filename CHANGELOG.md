@@ -2,6 +2,24 @@
 
 本文件记录 `plread` 的所有重要版本变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.3.0] - 2026-12-15
+
+升级核心依赖至 Polars 0.55，实现大文件按需预览性能优化，并扩展更多数据类型支持。
+
+### 性能优化
+
+- **Parquet 首尾行切片与全格式列投影按需预览**：Parquet 改为先扫描 Footer 元数据并复用 `FileMetadataRef`，仅按 `--max-rows` 读取首尾必要行区间（`with_slice`），并结合终端宽度对 Parquet / Arrow IPC / IPC Stream 三种格式按需列投影（`with_projection`），大幅降低大文件与宽表预览时的 I/O 与内存占用，同时保持原始总行列数（`Shape`）与 `…` 省略渲染完全一致。
+- **关闭 IPC 读取器默认 `rechunk`**：为 `IpcReader` 与 `IpcStreamReader` 关闭默认 `rechunk`，避免只读预览多 batch 文件时触发整份内存重排拷贝。
+
+### 新增与更新
+
+- **扩展数据类型支持**：在 `polars-core` 中新增启用 `dtype-f16`、`dtype-u128` 与 `dtype-extension`（零新增外部 crate），支持预览 `Float16`、`UInt128` 及 Arrow Extension 类型列。
+- **核心依赖升级**：将 `polars-core` / `polars-io` 升级至 `0.55.2`，`clap` 更新至 `4.6.10`，`glob` 更新至 `0.3.4`，同步更新 `Cargo.lock` 并修复底层传递依赖（`zstd`/`zstd-safe`/`memmap2`/`rustix` 等）的多项 RustSec 告警。
+
+### 测试
+
+- 在 `tests/integration.rs` 新增 6 项端到端集成测试，覆盖宽表与长表 Parquet 按需预览、多文件跨切片斜向合并、`--max-rows 0/1` 边界、宽表 IPC 与多文件宽表 IPC Stream 列投影，以及 `Float16`/`UInt128`/Arrow Extension 类型预览（合计 14 项集成测试）。
+
 ## [1.2.0] - 2026-12-15
 
 对项目依赖、CLI 参数结构、读取模块、线程安全与集成测试进行了全面精简与优化。
@@ -32,6 +50,7 @@
 
 - 首个正式版本发布，支持通过命令行快速预览 Arrow IPC、IPC Stream 与 Parquet 文件，并提供多平台 GitHub Actions Release 自动化构建。
 
+[1.3.0]: https://github.com/GreyRaphael/plread/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/GreyRaphael/plread/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/GreyRaphael/plread/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/GreyRaphael/plread/releases/tag/v1.0.0

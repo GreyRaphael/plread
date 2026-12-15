@@ -5,7 +5,7 @@
 ## 安装
 
 ```bash
-cargo install --git https://github.com/GreyRaphael/plread.git --tag v1.1.0
+cargo install --git https://github.com/GreyRaphael/plread.git --tag v1.2.0
 ```
 
 或从 [Releases](https://github.com/GreyRaphael/plread/releases) 页面下载预编译二进制。

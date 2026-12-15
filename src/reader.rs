@@ -58,8 +58,10 @@ pub fn read(format: &Format) -> PolarsResult<DataFrame> {
             PolarsError::ComputeError(format!("Cannot open '{}': {}", path.display(), e).into())
         })?;
         let df = match format {
-            Format::Ipc(_) => IpcReader::new(file).finish()?,
-            Format::IpcStream(_) => IpcStreamReader::new(BufReader::new(file)).finish()?,
+            Format::Ipc(_) => IpcReader::new(file).set_rechunk(false).finish()?,
+            Format::IpcStream(_) => IpcStreamReader::new(BufReader::new(file))
+                .set_rechunk(false)
+                .finish()?,
             Format::Parquet(_) => ParquetReader::new(file).finish()?,
         };
         dfs.push(df);

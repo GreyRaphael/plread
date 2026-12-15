@@ -1,5 +1,6 @@
-use polars_core::prelude::DataFrame;
 use terminal_size::terminal_size;
+
+use crate::reader::PreviewData;
 
 /// Configure polars env vars before spawning any worker threads or printing a DataFrame.
 /// Returns (terminal_width, max_cols) for display purposes.
@@ -18,14 +19,13 @@ pub fn init_display(max_rows: usize) -> (usize, usize) {
     (width, max_cols)
 }
 
-pub fn display_df(df: &DataFrame, term_width: usize, max_cols: usize) {
-
+pub fn display_df(preview: &PreviewData, term_width: usize, max_cols: usize) {
     println!(
         "Shape: {} rows x {} columns (terminal: {}w, dynamic display limit: {} cols)",
-        df.height(),
-        df.width(),
+        preview.total_rows,
+        preview.total_cols,
         term_width,
         max_cols
     );
-    println!("{}", df);
+    println!("{}", preview.df);
 }

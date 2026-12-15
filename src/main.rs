@@ -8,12 +8,12 @@ use cli::Cli;
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let cli = Cli::parse();
     let (term_width, max_cols) = display::init_display(cli.max_rows);
-    let df = reader::read(&cli.command)?;
+    let preview = reader::read(&cli.command, cli.max_rows, max_cols)?;
 
-    if df.height() == 0 {
+    if preview.total_rows == 0 {
         println!("Warning: DataFrame is empty (0 rows)");
     } else {
-        display::display_df(&df, term_width, max_cols);
+        display::display_df(&preview, term_width, max_cols);
     }
 
     Ok(())

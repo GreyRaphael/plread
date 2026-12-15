@@ -222,3 +222,208 @@ fn test_glob_skips_subdirectories() {
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(stdout.contains("Shape: 2 rows x 2 columns"), "{stdout}");
 }
+
+#[test]
+fn test_parquet_wide_and_tall_preview() {
+    let dir = TempDir::new("parquet_wide_tall");
+    let file_path = dir.path().join("wide.parquet");
+
+    let cols: Vec<Column> = (0..20)
+        .map(|c| {
+            let vals: Vec<String> = (0..30).map(|r| format!("c{c}_r{r}")).collect();
+            Column::new(format!("c{c}").into(), vals)
+        })
+        .collect();
+    let mut df = DataFrame::new_infer_height(cols).unwrap();
+    write_parquet(&file_path, &mut df);
+
+    let output = plread_exe()
+        .args(["parquet", file_path.to_str().unwrap(), "--max-rows", "4"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{:?}", output);
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains("Shape: 30 rows x 20 columns"), "{stdout}");
+    assert!(stdout.contains("…"), "{stdout}");
+
+    // First and last 4 columns (max_cols = 8 under 120w fallback)
+    assert!(stdout.contains("c0_r0"), "{stdout}");
+    assert!(stdout.contains("c3_r1"), "{stdout}");
+    assert!(stdout.contains("c16_r28"), "{stdout}");
+    assert!(stdout.contains("c19_r29"), "{stdout}");
+
+    // Omitted middle rows and middle columns
+    assert!(!stdout.contains("_r15"), "{stdout}");
+    assert!(!stdout.contains("c10"), "{stdout}");
+}
+
+#[test]
+fn test_parquet_multifile_slice_and_projection() {
+    let dir = TempDir::new("parquet_multi_slice");
+    let f1 = dir.path().join("part1.parquet");
+    let f2 = dir.path().join("part2.parquet");
+    let f3 = dir.path().join("part3.parquet");
+
+    let mut df1 = df!(
+        "col_a" => ["f1_r0", "f1_r1", "f1_r2", "f1_r3", "f1_r4"],
+        "col_b" => [1i64, 2, 3, 4, 5],
+        "col_c" => [10i64, 20, 30, 40, 50],
+        "col_d" => [100i64, 200, 300, 400, 500],
+        "col_e" => ["e0", "e1", "e2", "e3", "e4"],
+    )
+    .unwrap();
+    let mut df2 = df!(
+        "col_c" => [60i64, 70, 80, 90, 100],
+    )
+    .unwrap();
+    let mut df3 = df!(
+        "col_a" => ["f3_r0", "f3_r1", "f3_r2", "f3_r3", "f3_r4"],
+        "col_b" => [11i64, 12, 13, 14, 15],
+        "col_c" => [110i64, 120, 130, 140, 150],
+        "col_d" => [1100i64, 1200, 1300, 1400, 1500],
+        "col_e" => ["e10", "e11", "e12", "e13", "e14"],
+        "col_f" => [1i64, 2, 3, 4, 5],
+        "col_g" => [1i64, 2, 3, 4, 5],
+        "col_h" => [1i64, 2, 3, 4, 5],
+        "col_i" => [1i64, 2, 3, 4, 5],
+        "col_z" => ["z_0", "z_1", "z_2", "z_3", "z_4"],
+    )
+    .unwrap();
+
+    write_parquet(&f1, &mut df1);
+    write_parquet(&f2, &mut df2);
+    write_parquet(&f3, &mut df3);
+
+    let output = plread_exe()
+        .args([
+            "parquet",
+            f1.to_str().unwrap(),
+            f2.to_str().unwrap(),
+            f3.to_str().unwrap(),
+            "--max-rows",
+            "4",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{:?}", output);
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains("Shape: 15 rows x 10 columns"), "{stdout}");
+    assert!(stdout.contains("…"), "{stdout}");
+    assert!(stdout.contains("f1_r0"), "{stdout}");
+    assert!(stdout.contains("f1_r1"), "{stdout}");
+    assert!(stdout.contains("null"), "{stdout}");
+    assert!(stdout.contains("f3_r3"), "{stdout}");
+    assert!(stdout.contains("f3_r4"), "{stdout}");
+    assert!(stdout.contains("z_3"), "{stdout}");
+    assert!(stdout.contains("z_4"), "{stdout}");
+    assert!(!stdout.contains("col_e"), "{stdout}");
+    assert!(!stdout.contains("f1_r4"), "{stdout}");
+    assert!(!stdout.contains("f3_r0"), "{stdout}");
+}
+
+#[test]
+fn test_parquet_max_rows_edge_cases() {
+    let dir = TempDir::new("parquet_max_rows_edge");
+    let file_path = dir.path().join("edge.parquet");
+
+    let labels: Vec<String> = (0..20).map(|i| format!("row_{i:02}")).collect();
+    let mut df = df!("label" => labels).unwrap();
+    write_parquet(&file_path, &mut df);
+
+    let out_one = plread_exe()
+        .args(["parquet", file_path.to_str().unwrap(), "--max-rows", "1"])
+        .output()
+        .unwrap();
+    assert!(out_one.status.success(), "{:?}", out_one);
+    let stdout_one = String::from_utf8(out_one.stdout).unwrap();
+    assert!(stdout_one.contains("Shape: 20 rows x 1 columns"), "{stdout_one}");
+    assert!(stdout_one.contains("row_00"), "{stdout_one}");
+    assert!(stdout_one.contains("…"), "{stdout_one}");
+    assert!(!stdout_one.contains("row_19"), "{stdout_one}");
+
+    let out_zero = plread_exe()
+        .args(["parquet", file_path.to_str().unwrap(), "--max-rows", "0"])
+        .output()
+        .unwrap();
+    assert!(out_zero.status.success(), "{:?}", out_zero);
+    let stdout_zero = String::from_utf8(out_zero.stdout).unwrap();
+    assert!(stdout_zero.contains("Shape: 20 rows x 1 columns"), "{stdout_zero}");
+    assert!(stdout_zero.contains("…"), "{stdout_zero}");
+    assert!(!stdout_zero.contains("row_00"), "{stdout_zero}");
+    assert!(!stdout_zero.contains("row_19"), "{stdout_zero}");
+}
+
+#[test]
+fn test_ipc_wide_projection() {
+    let dir = TempDir::new("ipc_wide");
+    let ipc_path = dir.path().join("wide.ipc");
+    let stream_path = dir.path().join("wide.arrow");
+
+    let cols: Vec<Column> = (0..15)
+        .map(|c| Column::new(format!("col_{c:02}").into(), &[format!("v{c}_0"), format!("v{c}_1")]))
+        .collect();
+    let mut df = DataFrame::new_infer_height(cols).unwrap();
+    write_ipc(&ipc_path, &mut df);
+    write_ipc_stream(&stream_path, &mut df);
+
+    for (subcmd, path) in [("ipc", &ipc_path), ("ipc-stream", &stream_path)] {
+        let output = plread_exe()
+            .args([subcmd, path.to_str().unwrap()])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{subcmd}: {:?}", output);
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert!(stdout.contains("Shape: 2 rows x 15 columns"), "{stdout}");
+        assert!(stdout.contains("…"), "{stdout}");
+        assert!(stdout.contains("col_00"), "{stdout}");
+        assert!(stdout.contains("col_03"), "{stdout}");
+        assert!(stdout.contains("col_11"), "{stdout}");
+        assert!(stdout.contains("col_14"), "{stdout}");
+        assert!(!stdout.contains("col_07"), "{stdout}");
+    }
+}
+
+#[test]
+fn test_ipc_stream_multifile_wide_projection() {
+    let dir = TempDir::new("ipc_stream_wide_multi");
+    let f1 = dir.path().join("s1.arrow");
+    let f2 = dir.path().join("s2.arrow");
+
+    let mut df1 = df!(
+        "col_00" => ["a0", "a1"],
+        "col_01" => [1i64, 2],
+        "col_02" => [3i64, 4],
+        "col_03" => [5i64, 6],
+        "col_04" => [7i64, 8],
+    )
+    .unwrap();
+    let mut df2 = df!(
+        "col_05" => [9i64, 10],
+        "col_06" => [11i64, 12],
+        "col_07" => [13i64, 14],
+        "col_08" => [15i64, 16],
+        "col_09" => [17i64, 18],
+        "col_10" => ["z0", "z1"],
+    )
+    .unwrap();
+    write_ipc_stream(&f1, &mut df1);
+    write_ipc_stream(&f2, &mut df2);
+
+    let output = plread_exe()
+        .args(["ipc-stream", f1.to_str().unwrap(), f2.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{:?}", output);
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains("Shape: 4 rows x 11 columns"), "{stdout}");
+    assert!(stdout.contains("…"), "{stdout}");
+    assert!(stdout.contains("col_00"), "{stdout}");
+    assert!(stdout.contains("col_03"), "{stdout}");
+    assert!(stdout.contains("col_07"), "{stdout}");
+    assert!(stdout.contains("col_10"), "{stdout}");
+    assert!(stdout.contains("a0"), "{stdout}");
+    assert!(stdout.contains("z1"), "{stdout}");
+    assert!(stdout.contains("null"), "{stdout}");
+    assert!(!stdout.contains("col_04"), "{stdout}");
+    assert!(!stdout.contains("col_05"), "{stdout}");
+}

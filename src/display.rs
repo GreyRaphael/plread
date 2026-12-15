@@ -1,4 +1,4 @@
-use polars::prelude::*;
+use polars_core::prelude::DataFrame;
 use terminal_size::terminal_size;
 
 /// Configure polars env vars before spawning any worker threads or printing a DataFrame.
